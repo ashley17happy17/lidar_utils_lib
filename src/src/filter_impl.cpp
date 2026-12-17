@@ -125,6 +125,44 @@ void executeDenoise(CloudType::Ptr &cloud, float radius, float epsilon) {
   *cloud = *cloud_copy;
 }
 
+void executeExtractGround(const CloudType::Ptr &cloudIn,
+                          CloudType::Ptr &groundCloud,
+                          CloudType::Ptr &nonGroundCloud,
+                          double distanceThreshold, int maxIterations) {
+  if (!cloudIn || cloudIn->empty())
+    return;
+
+  pcl::ModelCoefficients::Ptr coefficients(new pcl::ModelCoefficients);
+  pcl::PointIndices::Ptr inliers(new pcl::PointIndices);
+
+  pcl::SACSegmentation<PointType> seg;
+  seg.setOptimizeCoefficients(true);
+  seg.setModelType(pcl::SACMODEL_PLANE);
+  seg.setMethodType(pcl::SAC_RANSAC);
+  seg.setMaxIterations(maxIterations);
+  seg.setDistanceThreshold(distanceThreshold);
+
+  seg.setInputCloud(cloudIn);
+  seg.segment(*inliers, *coefficients);
+
+  if (inliers->indices.empty()) {
+    std::cerr << "[WARN] Could not estimate a planar model for the given dataset." << std::endl;
+    *nonGroundCloud = *cloudIn;
+    return;
+  }
+
+  // Extract the ground points
+  pcl::ExtractIndices<PointType> extract;
+  extract.setInputCloud(cloudIn);
+  extract.setIndices(inliers);
+  extract.setNegative(false);
+  extract.filter(*groundCloud);
+
+  // Extract the non-ground points
+  extract.setNegative(true);
+  extract.filter(*nonGroundCloud);
+}
+
 void executeRemoveArtifact(CloudType::Ptr &cloud,
                            std::vector<double> *timestamps) {
   if (!cloud || cloud->empty())
@@ -354,43 +392,6 @@ void executeRemoveNaN(CloudType::Ptr &cloud, std::vector<double> *timestamps) {
 
   *cloud = *temp_cloud;
   *timestamps = std::move(filtered_timestamps);
-}
-
-void executeExtractGround(CloudType::Ptr &cloudIn, CloudType::Ptr &groundCloud,
-                          CloudType::Ptr &nonGroundCloud,
-                          double distanceThreshold, int maxIterations) {
-  if (!cloudIn || cloudIn->empty())
-    return;
-
-  pcl::ModelCoefficients::Ptr coefficients(new pcl::ModelCoefficients);
-  pcl::PointIndices::Ptr inliers(new pcl::PointIndices);
-
-  pcl::SACSegmentation<PointType> seg;
-  seg.setOptimizeCoefficients(true);
-  seg.setModelType(pcl::SACMODEL_PLANE);
-  seg.setMethodType(pcl::SAC_RANSAC);
-  seg.setMaxIterations(maxIterations);
-  seg.setDistanceThreshold(distanceThreshold);
-
-  seg.setInputCloud(cloudIn);
-  seg.segment(*inliers, *coefficients);
-
-  if (inliers->indices.empty()) {
-    std::cerr << "[WARN] Could not estimate a planar model for the given dataset." << std::endl;
-    *nonGroundCloud = *cloudIn;
-    return;
-  }
-
-  // Extract the ground points
-  pcl::ExtractIndices<PointType> extract;
-  extract.setInputCloud(cloudIn);
-  extract.setIndices(inliers);
-  extract.setNegative(false);
-  extract.filter(*groundCloud);
-
-  // Extract the non-ground points
-  extract.setNegative(true);
-  extract.filter(*nonGroundCloud);
 }
 
 } // namespace internal

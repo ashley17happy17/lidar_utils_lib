@@ -29,7 +29,9 @@ This library provides common functions for LiDAR point cloud processing.
     - [NDT](#ndt)
 - [Transform](#transform)
     - [Direct Georeference](#direct-georeference)
+    - [Motion Compensate](#motion-compensate)
     - [Motion Compensate And DG](#motion-compensate-and-dg)
+    - [WGS84 To ENU](#wgs84-to-enu)
 
 ## Functions
 - ### Common
@@ -109,25 +111,33 @@ This library provides common functions for LiDAR point cloud processing.
         - Intro: Save the point cloud to a file.
         - Usage:
             - `void saveFile(CloudType::Ptr &cloud, std::string &filepath, FileFormat format)`
-            - `void saveFile(CloudType::Ptr &cloud, std::vector<double> &timestamps, std::string &filepath, FileFormat format)`
 - ### Registration
     - #### [GICP](#gicp)
-        - Intro: Iterative Closest Point (ICP) based scan-to-map matching.
+        - Intro: Generalized Iterative Closest Point (GICP) based point cloud registration.
         - Usage:
-            - `double GICP(CloudType::Ptr &cloud, CloudType::Ptr &map, Eigen::Matrix4d &in_transform, Eigen::Matrix4d &out_transform, const RegistrationConfig &config)`
+            - `double GICP(CloudType::Ptr &cloud, CloudType::Ptr &map, Eigen::Matrix4d &in_transform, Eigen::Matrix4d &out_transform, const RegistrationConfig &config = RegistrationConfig())`
     - #### [NDT](#ndt)
-        - Intro: Iterative Closest Point (ICP) based scan-to-scan matching.
+        - Intro: Normal Distributions Transform (NDT) based point cloud registration.
         - Usage:
-            - `double NDT(CloudType::Ptr &cloud, CloudType::Ptr &map, Eigen::Matrix4d &in_transform, Eigen::Matrix4d &out_transform, const RegistrationConfig &config)`
+            - `double NDT(CloudType::Ptr &cloud, CloudType::Ptr &map, Eigen::Matrix4d &in_transform, Eigen::Matrix4d &out_transform, const RegistrationConfig &config = RegistrationConfig())`
 - ### Transform
     - #### [Direct Georeference](#direct-georeference)
         - Intro: Direct Georeference of the point cloud.
         - Usage:
             - `void directGeoreference(CloudType::Ptr &inCloud, CloudType::Ptr &outCloud, Eigen::Matrix4d &trans)`
+    - #### [Motion Compensate](#motion-compensate)
+        - Intro: Deskews a scan into the scan-start frame using IMU gyro rotation and a selectable translation source (`GNSS_TRANS`, `ODOM_TRANS`, or `IMU_ACC_TRANS`).
+        - Usage:
+            - `void motionCompensate(CloudType::Ptr &cloud, const std::vector<double> &timestamps, const std::vector<ImuSample> &imu, MotionMethod method, const std::vector<GnssSample> &gnss = {}, const std::vector<OdomSample> &odom = {}, const Eigen::Matrix3d &R_vehicle_from_world = Eigen::Matrix3d::Identity(), const Eigen::Vector3d &v0_vehicle = Eigen::Vector3d::Zero())`
     - #### [Motion Compensate And DG](#motion-compensate-and-dg)
-        - Intro: Motion compensation and direct georeferencing of the point cloud.
+        - Intro: Motion compensation and direct georeferencing of the point cloud (supports both pose-interpolation and pluggable IMU + GNSS/odometer/accel modes).
         - Usage:
             - `void motionCompensateAndDG(CloudType::Ptr &cloud, const std::vector<double> &timestamps, const Eigen::VectorXd &posCurr, const Eigen::VectorXd &posNext, bool motionEnable)`
+            - `void motionCompensateAndDG(CloudType::Ptr &cloud, const std::vector<double> &timestamps, const std::vector<ImuSample> &imu, MotionMethod method, const Eigen::Matrix4d &T_vehicle_to_world, const std::vector<GnssSample> &gnss = {}, const std::vector<OdomSample> &odom = {}, const Eigen::Vector3d &v0_vehicle = Eigen::Vector3d::Zero(), bool motionEnable = true)`
+    - #### [WGS84 To ENU](#wgs84-to-enu)
+        - Intro: Converts a WGS84 geodetic coordinate (lat/lon in degrees, height in meters) to local ENU meters relative to a reference origin.
+        - Usage:
+            - `Eigen::Vector3d wgs84ToEnu(double lat_deg, double lon_deg, double h, double lat0_deg, double lon0_deg, double h0)`
 
 ## Reference
 1. PCL documentation: https://pointclouds.org/documentation/

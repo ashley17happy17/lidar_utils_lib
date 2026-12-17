@@ -12,6 +12,11 @@ void executeCrop(CloudType::Ptr &cloud, const Eigen::Vector3f &minBound,
 
 void executeDenoise(CloudType::Ptr &cloud, float radius, float epsilon);
 
+void executeExtractGround(const CloudType::Ptr &cloudIn,
+                          CloudType::Ptr &groundCloud,
+                          CloudType::Ptr &nonGroundCloud,
+                          double distanceThreshold, int maxIterations);
+
 void executeRemoveArtifact(CloudType::Ptr &cloud,
                            std::vector<double> *timestamps = nullptr);
 
@@ -20,10 +25,6 @@ void executeDownsample(CloudType::Ptr &cloud, float voxelSize,
 
 void executeRemoveNaN(CloudType::Ptr &cloud,
                       std::vector<double> *timestamps = nullptr);
-
-void executeExtractGround(CloudType::Ptr &cloudIn, CloudType::Ptr &groundCloud,
-                          CloudType::Ptr &nonGroundCloud,
-                          double distanceThreshold, int maxIterations);
 
 } // namespace internal
 } // namespace lidar_utils

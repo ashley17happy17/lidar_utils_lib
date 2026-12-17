@@ -1,5 +1,4 @@
 #include "lidar_utils/cloud_utils.hpp"
-#include <algorithm>
 #include "internal/common_impl.hpp"
 #include "internal/eop_impl.hpp"
 #include "internal/filter_impl.hpp"
@@ -76,6 +75,14 @@ void CloudUtils::denoiseCloud(CloudType::Ptr &cloud, float radius,
   internal::executeDenoise(cloud, radius, epsilon);
 }
 
+void CloudUtils::extractGround(const CloudType::Ptr &cloudIn,
+                               CloudType::Ptr &groundCloud,
+                               CloudType::Ptr &nonGroundCloud,
+                               double distanceThreshold, int maxIterations) {
+  internal::executeExtractGround(cloudIn, groundCloud, nonGroundCloud,
+                                 distanceThreshold, maxIterations);
+}
+
 void CloudUtils::removeArtifactCloud(CloudType::Ptr &cloud) {
   internal::executeRemoveArtifact(cloud, nullptr);
 }
@@ -104,15 +111,6 @@ void CloudUtils::removeNaNCloud(CloudType::Ptr &cloud,
   internal::executeRemoveNaN(cloud, &timestamps);
 }
 
-void CloudUtils::extractGround(const CloudType::Ptr &cloudIn,
-                               CloudType::Ptr &groundCloud,
-                               CloudType::Ptr &nonGroundCloud,
-                               double distanceThreshold, int maxIterations) {
-  CloudType::Ptr cloud = const_cast<CloudType::Ptr &>(cloudIn);
-  internal::executeExtractGround(cloud, groundCloud, nonGroundCloud,
-                                 distanceThreshold, maxIterations);
-}
-
 /***************************
  *  io_impl                *
  ***************************/
@@ -138,74 +136,6 @@ void CloudUtils::saveFile(CloudType::Ptr &cloud, std::string &filepath,
 }
 
 /***************************
- *  transform_impl         *
- ***************************/
-
-void CloudUtils::directGeoreference(CloudType::Ptr &inCloud,
-                                    CloudType::Ptr &outCloud,
-                                    Eigen::Matrix4d &trans) {
-  internal::executeDirectGeoreference(inCloud, outCloud, trans);
-}
-
-void CloudUtils::motionCompensateAndDG(CloudType::Ptr &cloud,
-                                       const std::vector<double> &timestamps,
-                                       const Eigen::VectorXd &posCurr,
-                                       const Eigen::VectorXd &posNext,
-                                       bool motionEnable) {
-  internal::executeMotionAndDG(cloud, timestamps, posCurr, posNext,
-                               motionEnable);
-}
-
-Eigen::Vector3d CloudUtils::wgs84ToEnu(double lat_deg, double lon_deg, double h,
-                                       double lat0_deg, double lon0_deg,
-                                       double h0) {
-  return internal::executeWgs84ToEnu(lat_deg, lon_deg, h, lat0_deg, lon0_deg,
-                                     h0);
-}
-
-void CloudUtils::motionCompensate(CloudType::Ptr &cloud,
-                                  const std::vector<double> &timestamps,
-                                  const std::vector<ImuSample> &imu,
-                                  MotionMethod method,
-                                  const std::vector<GnssSample> &gnss,
-                                  const std::vector<OdomSample> &odom,
-                                  const Eigen::Matrix3d &R_vehicle_from_world,
-                                  const Eigen::Vector3d &v0_vehicle) {
-  internal::executeMotionComensation(cloud, timestamps, imu, method, gnss, odom,
-                                     R_vehicle_from_world, v0_vehicle);
-}
-
-void CloudUtils::motionCompensateAndDG(
-    CloudType::Ptr &cloud, const std::vector<double> &timestamps,
-    const std::vector<ImuSample> &imu, MotionMethod method,
-    const Eigen::Matrix4d &T_vehicle_to_world,
-    const std::vector<GnssSample> &gnss, const std::vector<OdomSample> &odom,
-    const Eigen::Vector3d &v0_vehicle, bool motionEnable) {
-  // world -> vehicle rotation for the GNSS translation, derived from the pose
-  // so the caller never has to build R_vehicle_from_world itself.
-  const Eigen::Matrix3d R_vehicle_from_world =
-      T_vehicle_to_world.block<3, 3>(0, 0).transpose();
-
-  if (motionEnable) {
-    // Seed the IMU-accel velocity from GNSS when the caller left it unset.
-    Eigen::Vector3d v0 = v0_vehicle;
-    if (method == MotionMethod::IMU_ACC_TRANS && v0.isZero() &&
-        gnss.size() >= 2 && !timestamps.empty()) {
-      double timeScanCur =
-          *std::min_element(timestamps.begin(), timestamps.end());
-      v0 = R_vehicle_from_world *
-           internal::estimateGnssVelocity(gnss, timeScanCur);
-    }
-    internal::executeMotionComensation(cloud, timestamps, imu, method, gnss,
-                                       odom, R_vehicle_from_world, v0);
-  }
-
-  // Georeference the (deskewed) cloud into the world frame.
-  Eigen::Matrix4d T = T_vehicle_to_world;
-  internal::executeDirectGeoreference(cloud, cloud, T);
-}
-
-/***************************
  *  registration_impl      *
  ***************************/
 double CloudUtils::GICP(CloudType::Ptr &cloud, CloudType::Ptr &map,
@@ -220,6 +150,54 @@ double CloudUtils::NDT(CloudType::Ptr &cloud, CloudType::Ptr &map,
                        Eigen::Matrix4d &out_transform,
                        const RegistrationConfig &config) {
   return internal::executeNDT(cloud, map, in_transform, out_transform, config);
+}
+
+/***************************
+ *  transform_impl         *
+ ***************************/
+void CloudUtils::directGeoreference(CloudType::Ptr &inCloud,
+                                    CloudType::Ptr &outCloud,
+                                    Eigen::Matrix4d &trans) {
+  internal::executeDirectGeoreference(inCloud, outCloud, trans);
+}
+
+void CloudUtils::motionCompensate(CloudType::Ptr &cloud,
+                                  const std::vector<double> &timestamps,
+                                  const std::vector<ImuSample> &imu,
+                                  MotionMethod method,
+                                  const std::vector<GnssSample> &gnss,
+                                  const std::vector<OdomSample> &odom,
+                                  const Eigen::Matrix3d &R_vehicle_from_world,
+                                  const Eigen::Vector3d &v0_vehicle) {
+  internal::executeMotionCompensation(cloud, timestamps, imu, method, gnss,
+                                      odom, R_vehicle_from_world, v0_vehicle);
+}
+
+void CloudUtils::motionCompensateAndDG(CloudType::Ptr &cloud,
+                                       const std::vector<double> &timestamps,
+                                       const Eigen::VectorXd &posCurr,
+                                       const Eigen::VectorXd &posNext,
+                                       bool motionEnable) {
+  internal::executeMotionAndDG(cloud, timestamps, posCurr, posNext,
+                               motionEnable);
+}
+
+void CloudUtils::motionCompensateAndDG(
+    CloudType::Ptr &cloud, const std::vector<double> &timestamps,
+    const std::vector<ImuSample> &imu, MotionMethod method,
+    const Eigen::Matrix4d &T_vehicle_to_world,
+    const std::vector<GnssSample> &gnss, const std::vector<OdomSample> &odom,
+    const Eigen::Vector3d &v0_vehicle, bool motionEnable) {
+  internal::executeMotionAndDG(cloud, timestamps, imu, method,
+                               T_vehicle_to_world, gnss, odom, v0_vehicle,
+                               motionEnable);
+}
+
+Eigen::Vector3d CloudUtils::wgs84ToEnu(double lat_deg, double lon_deg, double h,
+                                       double lat0_deg, double lon0_deg,
+                                       double h0) {
+  return internal::executeWgs84ToEnu(lat_deg, lon_deg, h, lat0_deg, lon0_deg,
+                                     h0);
 }
 
 } // namespace lidar_utils

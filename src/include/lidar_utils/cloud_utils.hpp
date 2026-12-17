@@ -47,7 +47,8 @@ public:
    * @brief printEOP: Prints EOP
    */
   static void printEOP(const Eigen::Matrix4d &eop,
-                       const std::string &sensor_name, DCMOrder order);
+                       const std::string &sensor_name,
+                       DCMOrder order = DCMOrder::ZYX);
 
   /**
    * @brief getExtrinsics: Gets extrinsic
@@ -70,6 +71,15 @@ public:
    * @brief denoiseCloud: Guided Filter for denoising
    */
   static void denoiseCloud(CloudType::Ptr &cloud, float radius, float epsilon);
+
+  /**
+   * @brief extractGround: Extracts ground and non-ground points using RANSAC
+   */
+  static void extractGround(const CloudType::Ptr &cloudIn,
+                            CloudType::Ptr &groundCloud,
+                            CloudType::Ptr &nonGroundCloud,
+                            double distanceThreshold = 0.2,
+                            int maxIterations = 100);
 
   /**
    * @brief removeArtifact: Removes ghost artifacts
@@ -96,15 +106,6 @@ public:
                              std::vector<double> &timestamps);
 
   /**
-   * @brief extractGround: Extracts ground and non-ground points using RANSAC
-   */
-  static void extractGround(const CloudType::Ptr &cloudIn,
-                            CloudType::Ptr &groundCloud,
-                            CloudType::Ptr &nonGroundCloud,
-                            double distanceThreshold = 0.2,
-                            int maxIterations = 100);
-
-  /**
    * @brief readContent: Reads content
    */
   static void readContent(const std::string &path,
@@ -126,11 +127,51 @@ public:
                        FileFormat format);
 
   /**
+   * @brief GICP: GICP registration
+   */
+  static double GICP(CloudType::Ptr &cloud, CloudType::Ptr &map,
+                     Eigen::Matrix4d &in_transform,
+                     Eigen::Matrix4d &out_transform,
+                     const RegistrationConfig &config = RegistrationConfig());
+
+  /**
+   * @brief NDT: NDT registration
+   */
+  static double NDT(CloudType::Ptr &cloud, CloudType::Ptr &map,
+                    Eigen::Matrix4d &in_transform,
+                    Eigen::Matrix4d &out_transform,
+                    const RegistrationConfig &config = RegistrationConfig());
+
+  /**
    * @brief directGeoreference: Direct georeference
    */
   static void directGeoreference(CloudType::Ptr &inCloud,
                                  CloudType::Ptr &outCloud,
                                  Eigen::Matrix4d &trans);
+
+  /**
+   * @brief motionCompensate: Deskews a scan into the scan-start frame.
+   * Rotation always comes from the IMU gyro; translation comes from the chosen
+   * MotionMethod:
+   *   - GNSS_TRANS   : GNSS position delta (needs @p gnss and, for world->vehicle
+   *                    rotation, @p R_vehicle_from_world = vehicle-start orientation)
+   *   - ODOM_TRANS   : integrated odometer velocity (needs @p odom, vehicle frame)
+   *   - IMU_ACC_TRANS: double-integrated IMU accel (needs ImuSample accel +
+   *                    @p v0_vehicle, the vehicle-frame velocity at scan start)
+   * Gyro/accel must already be axis-aligned to the vehicle/LiDAR frame. Unused
+   * source vectors may be left empty (defaulted).
+   */
+  static void
+  motionCompensate(CloudType::Ptr &cloud, const std::vector<double> &timestamps,
+                   const std::vector<ImuSample> &imu, MotionMethod method,
+                   const std::vector<GnssSample> &gnss =
+                       std::vector<GnssSample>(),
+                   const std::vector<OdomSample> &odom =
+                       std::vector<OdomSample>(),
+                   const Eigen::Matrix3d &R_vehicle_from_world =
+                       Eigen::Matrix3d::Identity(),
+                   const Eigen::Vector3d &v0_vehicle =
+                       Eigen::Vector3d::Zero());
 
   /**
    * @brief motionCompensateAndDG: Compensates distortion and transforms to
@@ -171,45 +212,5 @@ public:
    */
   static Eigen::Vector3d wgs84ToEnu(double lat_deg, double lon_deg, double h,
                                     double lat0_deg, double lon0_deg, double h0);
-
-  /**
-   * @brief motionCompensate: Deskews a scan into the scan-start frame.
-   * Rotation always comes from the IMU gyro; translation comes from the chosen
-   * MotionMethod:
-   *   - GNSS_TRANS   : GNSS position delta (needs @p gnss and, for world->vehicle
-   *                    rotation, @p R_vehicle_from_world = vehicle-start orientation)
-   *   - ODOM_TRANS   : integrated odometer velocity (needs @p odom, vehicle frame)
-   *   - IMU_ACC_TRANS: double-integrated IMU accel (needs ImuSample accel +
-   *                    @p v0_vehicle, the vehicle-frame velocity at scan start)
-   * Gyro/accel must already be axis-aligned to the vehicle/LiDAR frame. Unused
-   * source vectors may be left empty (defaulted).
-   */
-  static void
-  motionCompensate(CloudType::Ptr &cloud, const std::vector<double> &timestamps,
-                   const std::vector<ImuSample> &imu, MotionMethod method,
-                   const std::vector<GnssSample> &gnss =
-                       std::vector<GnssSample>(),
-                   const std::vector<OdomSample> &odom =
-                       std::vector<OdomSample>(),
-                   const Eigen::Matrix3d &R_vehicle_from_world =
-                       Eigen::Matrix3d::Identity(),
-                   const Eigen::Vector3d &v0_vehicle =
-                       Eigen::Vector3d::Zero());
-
-  /**
-   * @brief GICP: GICP registration
-   */
-  static double GICP(CloudType::Ptr &cloud, CloudType::Ptr &map,
-                     Eigen::Matrix4d &in_transform,
-                     Eigen::Matrix4d &out_transform,
-                     const RegistrationConfig &config = RegistrationConfig());
-
-  /**
-   * @brief NDT: NDT registration
-   */
-  static double NDT(CloudType::Ptr &cloud, CloudType::Ptr &map,
-                    Eigen::Matrix4d &in_transform,
-                    Eigen::Matrix4d &out_transform,
-                    const RegistrationConfig &config = RegistrationConfig());
 };
 } // namespace lidar_utils

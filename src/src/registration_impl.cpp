@@ -137,6 +137,7 @@ double executeGICP(CloudType::Ptr &cloud, CloudType::Ptr &map,
     // std::cerr << ("[WARN] ICP Failure: out_fitness_score: " +
     //               std::to_string(out_fitness_score) + ", num_inliers: " +
     //               std::to_string(result.num_inliers) + "\n");
+    return -1.0;
   }
 }
 

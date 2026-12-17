@@ -89,6 +89,15 @@ void executeMotionAndDG(CloudType::Ptr &cloud,
 }
 
 // ---------------------------------------------------------------------------
+// Motion compensation (deskew) helpers: gyro rotation + pluggable translation.
+//
+// Reference: LIO-SAM imageProjection.cpp
+//   integrateImuGyro          <-> imuDeskewInfo()  (integrate ang. vel. -> rot)
+//   buildTranslation*         <-> odomDeskewInfo() (per-source relative motion)
+//   executeMotionCompensation <-> deskewPoint()    (per-point transform)
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
 // Integrate the gyro into cumulative rotation over the scan window.
 // Reference: imageProjection.cpp::imuDeskewInfo()
 // ---------------------------------------------------------------------------
@@ -359,10 +368,35 @@ static Eigen::Matrix4d makeTransform(double rotX, double rotY, double rotZ,
 }
 
 // ---------------------------------------------------------------------------
+// Estimate world-frame velocity at time t by finite-differencing the GNSS
+// trajectory (used to seed IMU_ACC_TRANS, whose accel cannot recover v0).
+// ---------------------------------------------------------------------------
+Eigen::Vector3d estimateGnssVelocity(const std::vector<GnssSample> &gnss,
+                                     double t) {
+  if (gnss.size() < 2)
+    return Eigen::Vector3d::Zero();
+
+  // Use the pair of samples straddling t (clamped to the ends).
+  size_t i = 1;
+  while (i < gnss.size() && gnss[i].time < t)
+    ++i;
+  if (i >= gnss.size())
+    i = gnss.size() - 1;
+
+  const GnssSample &a = gnss[i - 1];
+  const GnssSample &b = gnss[i];
+  double dt = b.time - a.time;
+  if (dt <= 0.0)
+    return Eigen::Vector3d::Zero();
+
+  return Eigen::Vector3d((b.x - a.x) / dt, (b.y - a.y) / dt, (b.z - a.z) / dt);
+}
+
+// ---------------------------------------------------------------------------
 // Deskew a cloud: bring every point into the scan-start frame.
 // Reference: imageProjection.cpp::deskewPoint()
 // ---------------------------------------------------------------------------
-void executeMotionComensation(CloudType::Ptr &cloud,
+void executeMotionCompensation(CloudType::Ptr &cloud,
                               const std::vector<double> &timestamps,
                               const std::vector<ImuSample> &imu,
                               MotionMethod method,
@@ -494,29 +528,34 @@ Eigen::Vector3d executeWgs84ToEnu(double lat_deg, double lon_deg, double h,
   return R * d; // (East, North, Up) [m]
 }
 
-// ---------------------------------------------------------------------------
-// Estimate world-frame velocity at time t by finite-differencing the GNSS
-// trajectory (used to seed IMU_ACC_TRANS, whose accel cannot recover v0).
-// ---------------------------------------------------------------------------
-Eigen::Vector3d estimateGnssVelocity(const std::vector<GnssSample> &gnss,
-                                     double t) {
-  if (gnss.size() < 2)
-    return Eigen::Vector3d::Zero();
+void executeMotionAndDG(CloudType::Ptr &cloud,
+                        const std::vector<double> &timestamps,
+                        const std::vector<ImuSample> &imu, MotionMethod method,
+                        const Eigen::Matrix4d &T_vehicle_to_world,
+                        const std::vector<GnssSample> &gnss,
+                        const std::vector<OdomSample> &odom,
+                        const Eigen::Vector3d &v0_vehicle, bool motionEnable) {
+  // world -> vehicle rotation for the GNSS translation, derived from the pose
+  // so the caller never has to build R_vehicle_from_world itself.
+  const Eigen::Matrix3d R_vehicle_from_world =
+      T_vehicle_to_world.block<3, 3>(0, 0).transpose();
 
-  // Use the pair of samples straddling t (clamped to the ends).
-  size_t i = 1;
-  while (i < gnss.size() && gnss[i].time < t)
-    ++i;
-  if (i >= gnss.size())
-    i = gnss.size() - 1;
+  if (motionEnable) {
+    // Seed the IMU-accel velocity from GNSS when the caller left it unset.
+    Eigen::Vector3d v0 = v0_vehicle;
+    if (method == MotionMethod::IMU_ACC_TRANS && v0.isZero() &&
+        gnss.size() >= 2 && !timestamps.empty()) {
+      double timeScanCur =
+          *std::min_element(timestamps.begin(), timestamps.end());
+      v0 = R_vehicle_from_world * estimateGnssVelocity(gnss, timeScanCur);
+    }
+    executeMotionCompensation(cloud, timestamps, imu, method, gnss, odom,
+                              R_vehicle_from_world, v0);
+  }
 
-  const GnssSample &a = gnss[i - 1];
-  const GnssSample &b = gnss[i];
-  double dt = b.time - a.time;
-  if (dt <= 0.0)
-    return Eigen::Vector3d::Zero();
-
-  return Eigen::Vector3d((b.x - a.x) / dt, (b.y - a.y) / dt, (b.z - a.z) / dt);
+  // Georeference the (deskewed) cloud into the world frame.
+  Eigen::Matrix4d T = T_vehicle_to_world;
+  executeDirectGeoreference(cloud, cloud, T);
 }
 
 } // namespace internal
